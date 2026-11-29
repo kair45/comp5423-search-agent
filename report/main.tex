@@ -8,7 +8,12 @@
 \input{generated}
 \begin{document}
 \title{Evidence Search: Skill-Augmented Retrieval over a Fixed Collection}
-\author{\ReportGroup}
+% Private author details belong in the ignored authors.tex file.
+\InputIfFileExists{authors.tex}{}{%
+  \author{Member 1}
+  \author{Member 2}
+  \author{Member 3}
+}
 \affiliation{\institution{The Hong Kong Polytechnic University}\country{Hong Kong}}
 \renewcommand{\shortauthors}{COMP5423 group project}
 \begin{abstract}
@@ -54,7 +59,6 @@ Tool result & Match assistant call ID and name\\
 API token total & Sum all response usage records\\
 Submitted answer & Match final assistant message\\
 Test coverage & Match all 100 unique input IDs\\\bottomrule\end{tabular}\end{table}
-\clearpage
 \section{Retrieval design and results}
 \subsection{Candidate generation}
 BM25 runs over the full document text using SQLite FTS5. Tokens drawn from the query are quoted and joined as alternatives, which preserves a rare name even when the remaining clues do not co-occur. Broad, common terms can still outrank a rare clue in a very long question. The agent can use shorter queries in subsequent steps.
@@ -76,7 +80,6 @@ Method & Covered & Questions\\\midrule
 \subsection{Interpretation}
 \RetrievalInterpretation{} A hit requires a normalized reference string to occur with word boundaries in a returned passage. This measure can miss a valid paraphrase and can reward an incidental appearance of a common name. It does not establish that the relation requested by the question has been proved. No official evidence labels or test answers enter this calculation. Per-question rankings, source windows and offsets are saved so individual wins and regressions can be inspected.
 \input{retrieval-analysis}
-\clearpage
 \section{Decision loop and reusable skills}
 \subsection{Tools and state}
 The agent receives three callable tool types. \texttt{search} takes a query and an optional evidence-seeking instruction; its output contains ranked IDs, scores and source windows. \texttt{read\_document} takes a previously returned ID and an optional offset or focus phrase. It supplies original text before and after the hit. \texttt{load\_skill} accepts a name from the discovered skill catalog and reads its instructions at runtime. Search engine internals do not dispatch extra model tools.
@@ -90,20 +93,39 @@ The \texttt{follow-clues} skill handles a missing bridge entity. It asks the mod
 The \texttt{resolve-entity} skill addresses conflicting names or identities. It asks for a discriminating attribute, such as an appointment date or award category, and records whether a source supports, contradicts or does not mention the constraint. A missing mention leaves a candidate unresolved. The next query focuses on the attribute separating the survivors. Both skills use the same tools, but they change the information sought.
 
 The catalog reads YAML names and descriptions from the directories. Full Markdown instructions are retrieved only upon an actual model tool call. The model may select neither skill, select one after a first search, or change skills as its state evolves. Loading a skill is recorded and counted. The organization follows the Agent Skills specification \cite{skills}. \SkillObservations
+
+In a G run, question 310 triggered \texttt{follow-clues} and the final answer matched the reference. Question 1007 was answered without a skill load. No autonomous \texttt{resolve-entity} example has been found, leaving the distinct-skill demonstration incomplete.
 \subsection{Agent configuration comparison}
-The experiment runner compares A (BM25, one search), B (fusion, one search), C (iterative fusion), D (C with compact context), and E (D with automatic skills). IDs are sorted and shuffled with seed 5423 before the 70/30 development/holdout division. A and B share a single-search budget; C through F share the same maximum. F extends E with two opening queries, one from the model and one from the original question. It merges their document ranks, returns six candidates with source URLs, and prioritizes original passages matching both the current clue and the question. An extra opening passage can preserve a complementary retrieval hit. Later queries use the model's newly discovered anchors. Final extraction uses retained evidence to preserve names, spellings and units. Exact match lowercases, strips punctuation and English articles, and normalizes whitespace. \AgentMetrics
-\clearpage
+The experiment runner compares A (BM25, one search), B (fusion, one search), C (iterative fusion), D (C with compact context), and E (D with automatic skills). IDs are sorted and shuffled with seed 5423 before the 70/30 development/holdout division. The project previously inspected results on this 30-question split during optimization, so this comparison is not an independent estimate of generalization. A and B share a single-search budget; C through F share the same maximum. F extends E with two opening queries, one from the model and one from the original question. It merges their document ranks, returns six candidates with source URLs, and prioritizes original passages matching both the current clue and the question. An extra opening passage can preserve a complementary retrieval hit. Later queries use the model's newly discovered anchors. Final extraction uses retained evidence to preserve names, spellings and units. Exact match lowercases, strips punctuation and English articles, and normalizes whitespace. \AgentMetrics
+\subsection{Query policy and tool budget}
+The following experiments were conducted after the A--F comparison. They use the same fixed document collection, but the revised passage selector also exposes a source title and a short lead when those spans are not already covered. Consequently, the earlier A--F numbers and these later runs describe different code versions.
+An additional configuration G extends F with the number of new documents returned by the latest search and recent document-reading ranges. Its prompt asks the model to distinguish an intermediate entity from the requested answer, verify all requested fields, and change clues when searches revisit the same documents. On a fixed 30-question validation subset, F answered 11 questions correctly and G answered 12. On ten additional questions sampled from the development portion, F answered five and G six. The samples are small and the 30-question subset was previously inspected during development.
+
+We also reran G on the same 30 questions with tool budgets of eight, twelve and sixteen. The budgets produced 12, 12 and 15 exact matches, with 206, 237 and 282 tool requests. Provider-reported token totals were 929,496, 1,099,095 and 1,279,356. These are separate runs rather than continuations of the same reasoning trajectories. The larger budget coincided with more correct answers and higher usage; the experiment does not isolate which additional requests caused the changes.
+
+In a separate 16-call comparison, a request-history variant returned cached results for exactly repeated searches and document reads. It obtained 14 matches, issued 300 tool requests and used 1,404,327 tokens. The baseline obtained 15 matches with 282 requests and 1,279,356 tokens. The history variant was subsequently removed. These recorded costs omit any service usage for responses that were never received during a timeout.
+
 \section{User interface and verification}
 \begin{figure}[h]\centering\includegraphics[width=\columnwidth]{figures/retrieval.png}
-\caption{A captured run of the local search interface showing fused ranks, a source ID, a passage, and its URL.}\end{figure}
+\caption{Collection exploration using the local interface. Each result displays its document identifier, fused score, method ranks, source excerpt and URL.}\end{figure}
 \begin{figure}[h]\centering\includegraphics[width=\columnwidth]{figures/evidence.png}
-\caption{Expanding an actual candidate shows the original context and offsets. A passage can be inspected independently of its fusion rank.}\end{figure}
+\caption{Expanding a search result displays the original document context.}\end{figure}
 The workspace offers question answering, collection exploration and JSONL replay. The question-answering view reports the final text, selected skills and per-question usage. In replay, it shows the observed calls and their results chronologically; evidence is drawn from a returned passage. The collection view allows the user to inspect a retrieval failure before involving an API. It uses the same three search methods as the full configuration.
 
 \subsection{Evaluation and failure handling}
 The trace pairs every tool result to the assistant call that produced it. The validator recomputes call counts from assistant requests, recomputes token totals from every assistant usage record, and requires the final message to match the exported answer. It checks the original question and the complete set of expected test IDs. A changed configuration, index generation or question set requires a new checkpoint directory, preventing accidental mixing of runs. No estimates are substituted for missing API statistics.
 
 Offline regression cases check source offsets and missing IDs, interruption between a model response and its tool execution, and runtime skill lookup. The interruption test checks both usage and duplicate-call handling with a scripted provider confined to unit tests. Two additional transport tests exercise both service-specific request contracts and an unsupported provider setting. These are engineering checks. Only an actual course-model response can support the final numerical performance claim.
+
+\subsection{Interpreting the validation results}
+The reference-string coverage experiment evaluates an initial query on all 100 validation questions. It checks for a normalized answer string in returned passages or in the full text of the ranked documents. The full-document result is useful for locating passage-selection failures, but a string occurrence alone cannot establish the relation asked in a question. The diagnostic does not score multi-step reasoning and does not use the agent's follow-up queries. The A--F experiment instead evaluates final answers from complete model trajectories on 30 questions, with tool requests and provider usage counted across those questions.
+
+The comparison between a passage and its containing document also explains why the reader is a separate callable tool. A ranked hit can provide the correct document while a short result window omits a name, date or relationship. The agent can open a known document around a focus term or offset, retain the resulting span, and then search for a missing bridge entity. Opening a document is counted as one tool request. Repeated or unsupported hypotheses still require a new search or a more specific reading position.
+
+The initial retrieval analysis was recorded before the source-title and opening-context change. An offline comparison on the same saved top-five document rankings found that adding those spans increased reference-string passage coverage from 9 to 14 questions out of 100. The additional five hits were in the 70-question development portion; the 30-question portion remained at four. This comparison preserves the old document rankings and measures evidence presentation, not a change in document retrieval or end-to-end answer accuracy.
+
+\subsection{Submission readiness}
+The course evaluation requires one prediction and its complete machine-readable trajectory for every test question. The generator checks question identifiers, assistant and tool-call pairing, answer consistency and provider-reported token totals. \TestStatus{} The contribution allocation is proposed and requires member confirmation. The interface screenshots were captured from the local application using the fixed corpus; they illustrate inspection rather than an accuracy claim.
 
 \IfFileExists{figures/agent.png}{%
 \begin{figure}[h]
@@ -114,8 +136,7 @@ Offline regression cases check source offsets and missing IDs, interruption betw
 \subsection{Limitations and next evidence}
 A document-level dense hit may cite an early mention that omits the target relation. A lexical window can favor overlapping terms and overlook an alias. The opening/midpoint E5 index reduces construction costs but can miss evidence appearing late in long documents. The agent can request additional text around a known offset or query a previously discovered name to recover. Whether that extra call pays for itself depends on improved answer accuracy relative to its additional tool and token costs. The independent ranking metric is not available locally because it also depends on the other eligible groups.
 
-\paragraph{Assistance and review.} OpenAI Codex assisted with drafting the implementation, experiments and report. The group contribution statement and approval belong to the actual members. \StatusFooter
-\clearpage
+
 \begin{thebibliography}{4}
 \bibitem{browse} Z. Chen et al. BrowseComp-Plus: A Fair and Disentangled Evaluation Benchmark for Deep Search Agents. ACL, 2026. \url{https://github.com/texttron/BrowseComp-Plus}
 \bibitem{e5} Intfloat. Multilingual E5-small model card. \url{https://huggingface.co/intfloat/multilingual-e5-small}

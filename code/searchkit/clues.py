@@ -3,7 +3,7 @@ from collections import Counter
 from math import log1p
 import re
 
-from .store import terms, windows
+from .store import add_source_context, terms, windows
 
 
 def passage_candidates(text, query, question):
@@ -56,6 +56,7 @@ def search_with_clues(retrieval, question, query, intent, first):
                 if not covered:
                     passages.append({"start": left, "end": right, "quote": text[left:right]})
                     break
+        add_source_context(text, passages)
         rows.append({**found[docid], "url": url, "score": round(ranks[docid], 6), "passages": passages})
     return probes, rows
 

@@ -56,6 +56,24 @@ def connect(path, readonly=False):
     uri=path.resolve().as_uri()+"?mode=ro" if readonly else str(path)
     return sqlite3.connect(uri, uri=readonly, timeout=30, check_same_thread=not readonly)
 
+def add_source_context(text, passages):
+    """Keep the source title and opening prose alongside query-matched evidence."""
+    header = re.match(r"\A---\r?\n.*?\r?\n---(?:\r?\n|$)", text[:8192], re.DOTALL)
+    spans = []
+    start = 0
+    if header:
+        title = re.search(r"(?m)^title:[ \t]*([^\r\n]+)", header.group())
+        if title:
+            left, right = title.span(1)
+            spans.append((left, min(right, left + 160)))
+        start = header.end()
+    lead = re.search(r"\S[\s\S]{0,359}", text[start:start + 512])
+    if lead:
+        spans.append((start + lead.start(), start + lead.end()))
+    for left, right in spans:
+        if not any(p["start"] <= left and right <= p["end"] for p in passages):
+            passages.append({"start": left, "end": right, "quote": text[left:right]})
+
 def build_store(source, out, expected=None):
     out.parent.mkdir(parents=True,exist_ok=True)
     if out.exists():

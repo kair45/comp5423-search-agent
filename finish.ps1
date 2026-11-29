@@ -1,9 +1,11 @@
 param([string]$GroupFile,[string]$Chrome,[string]$FFmpeg='ffmpeg',[string]$OutputDir,[string]$ExperimentDir,[string]$Comparison)
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
-$py=Join-Path $root '.venv/Scripts/python.exe'
+$py=Join-Path $root '.venv/gpu/Scripts/python.exe'
+if (!(Test-Path -LiteralPath $py)) {$py=Join-Path $root '.venv/Scripts/python.exe'}
 if (!(Test-Path -LiteralPath $py)) {$py=(Get-Command python).Source}
 $env:PYTHONUTF8='1'
+$env:KMP_DUPLICATE_LIB_OK='TRUE'
 function RunPy([string[]]$Argv) { & $py @Argv; if($LASTEXITCODE -ne 0){throw "Step failed: $($Argv[0])"} }
 $main=Join-Path $root 'code/main.py'
 $data=Join-Path $root 'data'

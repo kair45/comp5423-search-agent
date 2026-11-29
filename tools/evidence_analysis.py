@@ -25,6 +25,7 @@ for case in cases:
         for pos,i in enumerate(case["rankings"][m],1):
             if docpos is None and ref in text(i):docpos=pos
             parts=case["documents"][i]["snippets"]
+            if m=="fusion":parts=case["documents"][i].get("fusion_snippets",parts)
             if m in ["bm25","qwen"]:parts=parts[:1]
             if passpos is None and any(ref in " "+normalized(p["quote"])+" " for p in parts):passpos=pos
         for ix,k in enumerate((1,3,5)):

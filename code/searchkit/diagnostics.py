@@ -19,7 +19,7 @@ def evaluate(data,validation,out):
         # Take the union of three single-method top fives and the fusion top five.
         # Ask each model once and reuse identical ranked candidates to compare fairly.
         from collections import defaultdict
-        from .store import locate
+        from .store import locate, add_source_context
         from .dense import Dense
         candidates={}; scores=defaultdict(float); primary={}
         for method in ("bm25","e5","qwen"):
@@ -39,7 +39,9 @@ def evaluate(data,validation,out):
                 l,r=primary[i]
                 if not snippets or r<=snippets[0]["start"] or l>=snippets[0]["end"]:
                     snippets.append({"start":l,"end":r,"quote":text[l:r]})
-            stored[i]={"url":url,"snippets":snippets}
+            fused = snippets.copy()
+            add_source_context(text, fused)
+            stored[i]={"url":url,"snippets":snippets,"fusion_snippets":fused}
         entry={"id":row["id"],"question":query,"rankings":candidates,"documents":stored,"seconds":round(time.monotonic()-start,2)}
         cache[row["id"]]=entry
         atomic_text(saved,"".join(dumps(x)+"\n" for x in cache.values()))
@@ -48,7 +50,17 @@ def evaluate(data,validation,out):
     for row in rows:
         entry=cache[row["id"]]; answer=normalized(row["answer"])
         for method,ids in entry["rankings"].items():
-            covered=any(" "+answer+" " in " "+normalized(p["quote"])+" " for i in ids for p in (entry["documents"][i]["snippets"] if method in ("e5","fusion") else entry["documents"][i]["snippets"][:1]))
+            covered=False
+            for i in ids:
+                doc=entry["documents"][i]
+                parts=doc["snippets"]
+                if method=="fusion":
+                    parts=doc.get("fusion_snippets",parts)
+                elif method!="e5":
+                    parts=parts[:1]
+                if any(" "+answer+" " in " "+normalized(p["quote"])+" " for p in parts):
+                    covered=True
+                    break
             totals[method]+=int(bool(answer) and covered)
     result={"questions":len(rows),"metric":"normalized reference string in any returned passage, top 5 (not answer EM or document relevance)","hits":totals}
     atomic_text(out/"retrieval-metrics.json",json.dumps(result,indent=2));print(result,flush=True)

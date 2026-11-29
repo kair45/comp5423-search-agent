@@ -3,7 +3,7 @@ from functools import lru_cache
 from threading import Lock
 from pathlib import Path
 
-from .store import Store, locate
+from .store import Store, locate, add_source_context
 
 class Retrieval:
     def __init__(self,data,methods=("bm25","e5","qwen")):
@@ -37,5 +37,7 @@ class Retrieval:
             span=anchors.get(docid)
             if span and (not fragments or span[1]<=fragments[0]["start"] or span[0]>=fragments[0]["end"]):
                 l,r=span; fragments.append({"start":l,"end":r,"quote":text[l:r]})
+            if len(self.methods) > 1:
+                add_source_context(text, fragments)
             results.append({"doc_id":docid,"score":round(score[docid],7),"url":url,"snippet":fragments[0]["quote"] if fragments else "","passages":fragments,"ranks":ranks[docid]})
         return results

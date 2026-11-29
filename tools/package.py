@@ -26,7 +26,7 @@ def main():
         for path in extras.values():
             if not path.is_file() or not path.stat().st_size:raise ValueError("Missing deliverable: "+str(path))
     files={p.relative_to(ROOT).as_posix():p for p in (ROOT/"code").rglob("*") if p.is_file() and "__pycache__" not in p.parts and
-           (p.suffix in (".py",".ps1",".md",".json") or p.name in ("requirements.txt",".env.example"))}
+           (p.suffix in (".py",".ps1",".md",".json") or p.name in ("requirements.txt","requirements-gpu.txt",".env.example"))}
     for expected in ("code/README.md","code/main.py","code/requirements.txt","code/skills/follow-clues/SKILL.md","code/skills/resolve-entity/SKILL.md"):
         if expected not in files:raise ValueError("Missing "+expected)
     final=dest/name;tmp=final.with_suffix(".tmp")

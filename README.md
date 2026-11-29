@@ -10,11 +10,13 @@
 
 ## 交付与复现
 
-deliverables/Source.zip 是可分发的源码包。Project-Report-Draft.pdf 来自所提供的 Overleaf 模板和真实验证集检索实验。Project-Video.mp4 展示真实检索、文档阅读和模型在不同题上的技能选择。当前每份文件的适用范围请以文件名和报告内容为准。
+源码包可使用 `python tools/package.py --source-only` 生成。报告、演示视频和正式测试预测需要分别生成或完成；不要假设它们随源码克隆提供。当前报告草稿和技能演示素材的状态应以本地文件与报告内容为准。
 
 配置密钥后执行 .\finish.ps1 将通过所选平台生成 100 道正式测试题预测、核验已有对照结果并完成六种配置的 30 题比较、录制带真实轨迹的视频，并更新报告。此步骤会产生所选服务的实际调用费用。单独跑一题可使用代码说明中的 smoke 命令。拆分使用固定种子 5423。优化时分析过 30 题的旧版结果，正式排名由课程方用测试集统一评测。
 
 要生成最终小组 ZIP，请复制 report/group.example.json 为 report/group.json，按实际成员填写姓名、分工、比例及本人签名文件的相对路径。获准三人组只填写三人，比例合计 100%。核对成员认可的声明后执行：
+
+报告首页的成员信息从本地 `report/authors.tex` 读取。该文件与 `report/group.json`、签名目录均被 Git 忽略；未提供时报告显示匿名占位作者。请通过安全的组内渠道共享这些私人资料。报告中的公开图表随源码提供，生成完整实验表格还需要本地验证实验记录。
 
     .\finish.ps1 -GroupFile .\report\group.json
 
@@ -30,7 +32,7 @@ F 是默认配置。70 道开发题中，原版 E 完成 68 题、答对 21 题�
 - runs/validation-retrieval/retrieval-metrics.json 记录 Top 5 原文片段的规范化参考答案字符串覆盖率。
 - runs/validation-retrieval/coverage-by-depth.json 补充 Top 1、3、5 的全文/片段命中及遗漏案例。全文中的字符串出现不表示该段支持回答。
 - data/test.jsonl 和 data/validation/validation.jsonl 是课程方分别发布的无答案正式测试集和带答案验证集。
-- 生成报告与演示可使用系统 pdflatex、FFmpeg、Chrome/Edge，以及 Python 的 Pillow 和 playwright。当前机器已具备这些依赖。若更换机器，安装后可用 finish.ps1 的 -Chrome 和 -FFmpeg 指定程序路径。
+- 生成报告与演示需要 pdflatex、FFmpeg、Chrome/Edge，以及运行所用 Python 环境中的 Pillow 和 playwright。若更换机器，安装后可用 finish.ps1 的 -Chrome 和 -FFmpeg 指定程序路径。
 
 从已有实验重算分析和论文图表：
 

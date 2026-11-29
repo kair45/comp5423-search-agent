@@ -13,10 +13,15 @@ __pycache__/
 /deliverables/
 /*.pdf
 /*.zip
-/report/main.pdf
+/report/*.pdf
 /report/generated.tex
 /report/contributions.tex
 /report/group.json
+/report/authors.tex
+/report/signature/
 /report/signatures/
-/report/figures/
+/report/figures/*
+!/report/figures/coverage.pdf
+!/report/figures/retrieval.png
+!/report/figures/evidence.png
 /report/*.synctex.gz

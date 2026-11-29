@@ -38,10 +38,18 @@ def declare(group):
     decl=original.split(r"\subsection*{Declaration}",1)[1].split(r"\begin{center}",1)[0]
     decl=decl.replace("Group X","Group "+tex(group["group"]) if group else "the project group")
     if not group:
-        roles="Pending the members' names, their actual roles and agreed percentages."
-        signatures=r"\noindent Signatures pending. The sample signature from the course template has been omitted."
+        roles=(r"Proposed allocation, subject to confirmation by all members:" "\n"
+               r"\begin{itemize}" "\n"
+               r"\item Member 1 (34\%): Retrieval, corpus indexing and system integration." "\n"
+               r"\item Member 2 (33\%): Agent workflow, tools, skills and user interface." "\n"
+               r"\item Member 3 (33\%): Evaluation, result analysis, report and demonstration." "\n"
+               r"\end{itemize}")
+        signatures=(r"\noindent Signatures and names pending member approval:\par" "\n"
+                    r"\vspace{8mm}\noindent Member 1: \hrulefill\par" "\n"
+                    r"\vspace{8mm}\noindent Member 2: \hrulefill\par" "\n"
+                    r"\vspace{8mm}\noindent Member 3: \hrulefill\par")
     else:
-        roles=r"\begin{itemize}"+"\n"+"\n".join(r"\item "+tex(m["name"])+" ("+tex(str(m["percent"])+"%")+") "+tex(m["role"]) for m in group["members"])+"\n"+r"\end{itemize}"
+        roles=r"\begin{itemize}"+"\n"+"\n".join(r"\item "+tex(m["name"])+" ("+tex(str(m["percent"])+"%") + "): "+tex(m["role"]) for m in group["members"])+"\n"+r"\end{itemize}"
         signatures="\n".join(r"\noindent\includegraphics[height=0.8cm,keepaspectratio]{"+m["figure"]+"} "+tex(m["name"])+r"\par" for m in group["members"])
     return r"\section*{CONTRIBUTION AND DECLARATION}\subsection*{Contribution}"+"\n"+roles+"\n"+r"\subsection*{Declaration}"+"\n"+decl+"\n"+signatures
 
@@ -52,13 +60,36 @@ def main():
     p.add_argument("--comparison",type=Path)
     p.add_argument("--development-cases",type=Path)
     a=p.parse_args();group=group_info(a.group)
+    test_ready=False
     case_profile=tex(a.cases.stem) if a.cases else ""
     data=ROOT/"data";diag=ROOT/"runs/validation-retrieval"
+    if not (diag/"retrieval-metrics.json").exists() or not (diag/"retrieval-queries.jsonl").exists():
+        if group or a.metrics or a.cases:
+            raise FileNotFoundError("Retrieval experiment records are required to build the requested report.")
+        atomic_text(REPORT/"generated.tex", "\n".join([
+            r"\newcommand{\ReportGroup}{Group details pending}",
+            r"\newcommand{\RunStatus}{The experiment records are unavailable in this workspace.}",
+            r"\newcommand{\StatusFooter}{This copy is a draft compiled without local experiment artifacts.}",
+            r"\newcommand{\ECount}{188,956}",
+            r"\newcommand{\RetrievalRows}{BM25 & --- & ---\\ Multilingual E5 & --- & ---\\ Qwen3-Embedding & --- & ---\\ Rank fusion & --- & ---\\}",
+            r"\newcommand{\RetrievalInterpretation}{Coverage counts cannot be independently verified without the experiment records.}",
+            r"\newcommand{\SkillObservations}{Recorded skill-selection experiments are unavailable.}",
+            r"\newcommand{\AgentMetrics}{Configuration comparison results are unavailable in this workspace.}",
+            r"\newcommand{\TestStatus}{The complete test prediction file is pending.}",
+        ]))
+        atomic_text(REPORT/"contributions.tex",declare(None))
+        a.output.parent.mkdir(parents=True,exist_ok=True)
+        for _ in range(2):
+            subprocess.run([a.engine,"-jobname=report-build","-interaction=nonstopmode","-halt-on-error","-no-shell-escape","main.tex"],cwd=REPORT,check=True)
+        shutil.copyfile(REPORT/"report-build.pdf",a.output)
+        print(a.output)
+        return
     met=json.loads((diag/"retrieval-metrics.json").read_text(encoding="utf-8"))
     rows=records(diag/"retrieval-queries.jsonl");ref={r["id"]:normalized(r["answer"]) for r in records(data/"validation/validation.jsonl")}
     def hit(row,method):
         for docid in row["rankings"][method]:
             passages=row["documents"][docid]["snippets"]
+            if method=="fusion":passages=row["documents"][docid].get("fusion_snippets",passages)
             for piece in (passages if method in ("e5","fusion") else passages[:1]):
                 if " "+ref[row["id"]]+" " in " "+normalized(piece["quote"])+" ": return docid
         return None
@@ -69,9 +100,9 @@ def main():
     if loss: interp+=" A counterexample is ID "+tex(loss[0])+"."
     config="No paid-model holdout results are available in this draft; answer EM, tool-call efficiency and API token consumption remain unmeasured."
     if a.metrics:
-        m=json.loads(a.metrics.read_text(encoding="utf-8"));config=r"\par\smallskip\begin{tabular}{lrrr}\toprule Config. & EM (\%) & Calls & Tokens\\\midrule "+"\n"
+        m=json.loads(a.metrics.read_text(encoding="utf-8"));config=r"\begin{table}[htbp]\centering\caption{Answer accuracy and resource use by agent configuration on the 30-question validation split.}\label{tab:agent-comparison}\begin{tabular}{lrrr}\toprule Config. & EM (\%) & Calls & Tokens\\\midrule "+"\n"
         for key,obj in m.items():config+=f"{tex(key)} & {obj['normalized_em_percent']:.2f} & {obj['tool_calls']} & {obj['total_tokens']}"+r"\\"+"\n"
-        config+=r"\bottomrule\end{tabular}\par"
+        config+=r"\bottomrule\end{tabular}\end{table}"
         if all(k in m for k in "ABCDE"):
             a0,b,c,d,e=(m[k] for k in "ABCDE")
             config+=(f" On the same {e['questions']} questions, switching from lexical search to rank fusion "
@@ -112,6 +143,11 @@ def main():
                     if n:selections.setdefault(row["id"],set()).add(n)
         if byskill: obs="Observed validation decisions: "+", ".join(tex(n)+" on question "+tex(i) for n,i in byskill.items())+"."
         else: obs="No skill loads occurred in this recorded holdout run."
+        if a.cases.stem == "F" and (a.cases.parent/"E.jsonl").exists():
+            baseline=verify(a.cases.parent/"E.jsonl",questions(data/"validation/validation.jsonl","holdout"))
+            loads=[json.loads(step["content"]).get("name") for row in baseline.values()
+                   for step in row["trajectory"] if step.get("role")=="tool" and step.get("name")=="load_skill"]
+            obs+=f" The E configuration recorded {len(loads)} skill load(s) on the same split."
         without=[ident for ident in val if ident not in selections]
         if selections and without:
             obs+=f" In all, {len(selections)} of {len(val)} questions loaded a skill. Question {tex(without[0])} ran without loading either procedure."
@@ -130,6 +166,7 @@ def main():
         test_file=a.test_predictions
         if test_file.exists():
             test=verify(test_file,questions(data/"test.jsonl"))
+            test_ready=True
             examples={}
             for row in test.values():
                 for step in row["trajectory"]:
@@ -154,13 +191,17 @@ def main():
       "ECount":f"{json.loads((data/'index/e5.json').read_text())['vectors']:,}",
       "RetrievalRows":"\n".join(label+" & "+str(met["hits"][k])+" & "+str(met["questions"])+r"\\" for k,label in [("bm25","BM25"),("e5","Multilingual E5"),("qwen","Qwen3-Embedding"),("fusion","Rank fusion")]),
       "RetrievalInterpretation":interp,"SkillObservations":obs,"AgentMetrics":config}
+    macros["TestStatus"] = (
+        "The generated test prediction file has been checked against all 100 test questions."
+        if test_ready else "The complete test prediction file is pending."
+    )
     atomic_text(REPORT/"generated.tex","\n".join(r"\newcommand{\%s}{%s}"%(k,v) for k,v in macros.items()))
     atomic_text(REPORT/"contributions.tex",declare(group))
     a.output.parent.mkdir(parents=True,exist_ok=True)
     for i in range(2):
-        result=subprocess.run([a.engine,"-interaction=nonstopmode","-halt-on-error","-no-shell-escape","main.tex"],cwd=REPORT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        result=subprocess.run([a.engine,"-jobname=report-build","-interaction=nonstopmode","-halt-on-error","-no-shell-escape","main.tex"],cwd=REPORT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         if result.returncode:
             print(result.stdout.decode(errors="replace")[-4000:]);raise SystemExit(result.returncode)
-    shutil.copyfile(REPORT/"main.pdf",a.output)
+    shutil.copyfile(REPORT/"report-build.pdf",a.output)
     print(a.output)
 if __name__=="__main__":main()
